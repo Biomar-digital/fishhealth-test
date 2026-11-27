@@ -69,6 +69,7 @@ async function requireWorker(request, env) {
 }
 
 /* ---------------- subidas ---------------- */
+const safeName = s => String(s).replace(/[\/\\:*?"<>|\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || 'untitled';
 const EXT = m => (m.includes('mp4') ? 'mp4' : 'webm');
 
 async function createUpload(request, env, worker, origin) {
@@ -79,9 +80,9 @@ async function createUpload(request, env, worker, origin) {
     .filter(f => ['screen', 'camera'].includes(f.kind) && /^(video|audio)\//.test(f.mime));
   if (!files.some(f => f.kind === 'screen')) throw new HttpError(400, 'A screen recording is required');
 
-  const id = crypto.randomUUID(), short = id.slice(0, 8);
-  const date = now().slice(0, 10);
-  const folderName = `${date}_${slug(worker.name)}_${slug(title)}_${short}`;
+  const id = crypto.randomUUID();
+  const stamp = now().slice(0, 16).replace('T', ' ').replace(':', '.');          // 2026-11-27 10.05
+  const folderName = `${safeName(worker.name)} - ${safeName(title)} (${stamp})`;   // p. ej. «Maria Gomez - Submit an expense report (2026-11-27 10.05)»
   const folderId = await createFolder(env, folderName);
   const out = [];
   for (const f of files) {

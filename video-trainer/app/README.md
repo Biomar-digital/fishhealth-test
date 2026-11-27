@@ -19,7 +19,7 @@ npm run dev          # http://localhost:8788  ·  admin: /admin  ·  contraseña
 ## Puesta en marcha real
 
 ### 1. Google Drive (una vez)
-1. En Drive crea la carpeta **Training Inbox** y copia su ID (la parte final de la URL).
+1. La carpeta de Drive es **Workday training box** (su ID ya está en `wrangler.toml`).
 2. En <https://console.cloud.google.com> crea un proyecto, activa **Google Drive API** y crea credenciales **OAuth client ID** (tipo *Web*, redirect `https://developers.google.com/oauthplayground`).
 3. En <https://developers.google.com/oauthplayground> (⚙ → "Use your own OAuth credentials") autoriza el scope `https://www.googleapis.com/auth/drive` con la cuenta dueña de la carpeta y copia el **refresh token**.
 
@@ -27,7 +27,7 @@ npm run dev          # http://localhost:8788  ·  admin: /admin  ·  contraseña
 ```bash
 npx wrangler d1 create training-recorder          # copia el database_id a wrangler.toml
 npm run db:remote
-# edita wrangler.toml: database_id e INBOX_FOLDER_ID
+# edita wrangler.toml: database_id
 npx wrangler pages project create training-recorder
 npx wrangler pages secret put ADMIN_PASSWORD --project-name training-recorder
 npx wrangler pages secret put GOOGLE_CLIENT_ID --project-name training-recorder
@@ -39,7 +39,7 @@ Opcional pero recomendado: pon **Cloudflare Access** (o una regla WAF) delante d
 
 ## Qué queda en Drive
 ```
-Training Inbox/<fecha>_<nombre>_<título>_<id>/
+Workday training box/<Nombre> - <Título> (<fecha hora>)/
   screen.webm    pantalla completa (+ audio del sistema si se compartió)
   camera.webm    cámara completa con la voz (o solo audio si no hay cámara)
   meta.json      quién, área, título, idioma, duración, pausas, consentimiento
