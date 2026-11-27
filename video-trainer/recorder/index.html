@@ -1,0 +1,301 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Training Recorder</title>
+<style>
+  :root {
+    --brand: #0875E1;       /* Brand Kit token: cámbialo por el color de tu marca */
+    --bg: #0f1420; --panel: #181f30; --text: #e8ecf5; --muted: #8b95ad; --danger: #e5484d;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.4 system-ui, sans-serif; background: var(--bg); color: var(--text); }
+  header { padding: 14px 24px; border-bottom: 1px solid #252d42; display: flex; align-items: center; gap: 12px; }
+  header h1 { font-size: 17px; margin: 0; }
+  header span { color: var(--muted); font-size: 13px; }
+  main { display: grid; grid-template-columns: 1fr 320px; gap: 20px; padding: 20px 24px; max-width: 1400px; margin: auto; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+  .stage { background: #000; border-radius: 12px; overflow: hidden; position: relative; aspect-ratio: 16/9; }
+  canvas { width: 100%; height: 100%; display: block; touch-action: none; }
+  .empty { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); text-align: center; padding: 20px; pointer-events: none; }
+  .badge { position: absolute; top: 12px; left: 12px; background: rgba(0,0,0,.65); padding: 4px 10px; border-radius: 99px; font-variant-numeric: tabular-nums; display: none; align-items: center; gap: 8px; }
+  .badge.on { display: flex; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--danger); animation: blink 1s infinite; }
+  .paused .dot { animation: none; background: #f5a524; }
+  @keyframes blink { 50% { opacity: .25; } }
+  .count { position: absolute; inset: 0; display: none; place-items: center; font-size: 120px; font-weight: 700; background: rgba(0,0,0,.5); }
+  .count.on { display: grid; }
+  aside { background: var(--panel); border-radius: 12px; padding: 18px; display: flex; flex-direction: column; gap: 14px; align-self: start; }
+  label { display: flex; flex-direction: column; gap: 5px; font-size: 13px; color: var(--muted); }
+  select, button { font: inherit; border-radius: 8px; border: 1px solid #2b3550; background: #10162a; color: var(--text); padding: 9px 10px; }
+  .row { display: flex; gap: 8px; } .row > * { flex: 1; }
+  .check { flex-direction: row; align-items: center; gap: 8px; color: var(--text); }
+  button { cursor: pointer; font-weight: 600; }
+  button:disabled { opacity: .4; cursor: not-allowed; }
+  button.primary { background: var(--brand); border-color: var(--brand); color: #fff; padding: 13px; font-size: 16px; }
+  button.rec { background: var(--danger); border-color: var(--danger); color: #fff; padding: 13px; font-size: 16px; }
+  .meter { height: 6px; background: #10162a; border-radius: 3px; overflow: hidden; }
+  .meter i { display: block; height: 100%; width: 0; background: #30a46c; transition: width .08s; }
+  .hint { font-size: 12px; color: var(--muted); }
+  #result { display: none; flex-direction: column; gap: 10px; }
+  #result.on { display: flex; }
+  #result video { width: 100%; border-radius: 8px; background: #000; }
+  #result a { text-align: center; text-decoration: none; display: block; padding: 10px; border-radius: 8px; background: #10162a; border: 1px solid #2b3550; color: var(--text); font-weight: 600; }
+  #err { color: var(--danger); font-size: 13px; min-height: 1em; }
+</style>
+</head>
+<body>
+<header><h1>🎬 Training Recorder</h1><span>Pantalla + cámara + micrófono en un solo clic</span></header>
+<main>
+  <section>
+    <div class="stage" id="stage">
+      <canvas id="canvas" width="1920" height="1080"></canvas>
+      <div class="empty" id="empty">Pulsa <b>&nbsp;1. Compartir pantalla&nbsp;</b> para empezar.<br>La burbuja de cámara se puede arrastrar.</div>
+      <div class="badge" id="badge"><span class="dot"></span><span id="timer">00:00</span></div>
+      <div class="count" id="count">3</div>
+    </div>
+    <div class="hint" style="margin-top:8px">Consejo: comparte una <b>pestaña</b> de Workday y marca “Compartir audio de la pestaña” si quieres capturar sonido del sistema.</div>
+  </section>
+
+  <aside>
+    <button class="primary" id="btnShare">1. Compartir pantalla</button>
+    <label>Cámara <select id="selCam"></select></label>
+    <label>Micrófono <select id="selMic"></select></label>
+    <div class="meter"><i id="meter"></i></div>
+    <div class="row">
+      <label>Burbuja
+        <select id="selShape"><option value="circle">Círculo</option><option value="round">Redondeada</option><option value="rect">Rectángulo</option></select>
+      </label>
+      <label>Tamaño
+        <select id="selSize"><option value="0.16">Pequeña</option><option value="0.22" selected>Media</option><option value="0.3">Grande</option><option value="1">Solo cámara</option></select>
+      </label>
+    </div>
+    <label class="check"><input type="checkbox" id="chkMirror" checked> Espejar cámara</label>
+    <label class="check"><input type="checkbox" id="chkSep"> Guardar también pantalla y cámara por separado<br><small style="color:var(--muted)">(útil para editar con IA después)</small></label>
+    <button class="rec" id="btnRec" disabled>● 2. Grabar</button>
+    <div class="row">
+      <button id="btnPause" disabled>⏸ Pausa</button>
+      <button id="btnStop" disabled>■ Detener</button>
+    </div>
+    <div id="err"></div>
+    <div id="result">
+      <video id="preview" controls></video>
+      <a id="dlMain" download>⬇ Descargar video</a>
+      <div id="dlExtra"></div>
+    </div>
+  </aside>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const canvas = $('canvas'), ctx = canvas.getContext('2d');
+const W = canvas.width, H = canvas.height;
+
+const state = {
+  screen: null, cam: null, mic: null,
+  screenV: Object.assign(document.createElement('video'), { muted: true, playsInline: true }),
+  camV: Object.assign(document.createElement('video'), { muted: true, playsInline: true }),
+  bubble: { x: 0.86, y: 0.8 },       // centro relativo (0..1), arrastrable
+  recorders: [], chunks: new Map(), recording: false, paused: false,
+  t0: 0, acc: 0, audioCtx: null, dest: null, analyser: null,
+};
+
+/* ---------- Timer en Worker: no se throttlea cuando la pestaña queda en segundo plano ---------- */
+const tickWorker = new Worker(URL.createObjectURL(new Blob(
+  ['let id;onmessage=e=>{clearInterval(id);if(e.data)id=setInterval(()=>postMessage(1),e.data)}'])));
+tickWorker.onmessage = draw;
+tickWorker.postMessage(1000 / 30);
+
+/* ---------- Dispositivos ---------- */
+async function listDevices() {
+  const devs = await navigator.mediaDevices.enumerateDevices();
+  const fill = (sel, kind, label) => {
+    const prev = sel.value; sel.innerHTML = '';
+    devs.filter(d => d.kind === kind).forEach((d, i) => sel.add(new Option(d.label || `${label} ${i + 1}`, d.deviceId)));
+    if ([...sel.options].some(o => o.value === prev)) sel.value = prev;
+  };
+  fill($('selCam'), 'videoinput', 'Cámara'); fill($('selMic'), 'audioinput', 'Micrófono');
+}
+
+async function startUserMedia() {
+  state.cam?.getTracks().forEach(t => t.stop());
+  state.mic?.getTracks().forEach(t => t.stop());
+  const camId = $('selCam').value, micId = $('selMic').value;
+  try {
+    state.cam = await navigator.mediaDevices.getUserMedia({
+      video: { deviceId: camId ? { exact: camId } : undefined, width: 1280, height: 720, frameRate: 30 } });
+    state.camV.srcObject = state.cam; await state.camV.play();
+  } catch (e) { state.cam = null; state.camV.srcObject = null; $('err').textContent = 'Sin cámara: se grabará solo pantalla.'; }
+  try {
+    state.mic = await navigator.mediaDevices.getUserMedia({
+      audio: { deviceId: micId ? { exact: micId } : undefined, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    setupMeter();
+  } catch (e) { state.mic = null; $('err').textContent += ' Sin micrófono.'; }
+  await listDevices();
+}
+
+function setupMeter() {
+  state.audioCtx?.close();
+  const ac = state.audioCtx = new AudioContext();
+  state.dest = ac.createMediaStreamDestination();
+  state.analyser = ac.createAnalyser(); state.analyser.fftSize = 256;
+  if (state.mic) {
+    const src = ac.createMediaStreamSource(state.mic);
+    src.connect(state.analyser); src.connect(state.dest);
+  }
+  if (state.screen?.getAudioTracks().length)
+    ac.createMediaStreamSource(new MediaStream(state.screen.getAudioTracks())).connect(state.dest);
+}
+const buf = new Uint8Array(128);
+function updateMeter() {
+  if (!state.analyser) return;
+  state.analyser.getByteTimeDomainData(buf);
+  let peak = 0; for (const v of buf) peak = Math.max(peak, Math.abs(v - 128));
+  $('meter').style.width = Math.min(100, peak / 128 * 140) + '%';
+}
+
+/* ---------- Compartir pantalla ---------- */
+$('btnShare').onclick = async () => {
+  $('err').textContent = '';
+  try {
+    state.screen = await navigator.mediaDevices.getDisplayMedia({
+      video: { frameRate: 30, width: { ideal: 1920 }, height: { ideal: 1080 }, cursor: 'always' },
+      audio: true, preferCurrentTab: false, selfBrowserSurface: 'exclude', surfaceSwitching: 'include' });
+  } catch (e) { $('err').textContent = 'No se compartió la pantalla.'; return; }
+  state.screenV.srcObject = state.screen; await state.screenV.play();
+  state.screen.getVideoTracks()[0].onended = () => { if (state.recording) stop(); state.screen = null; $('btnRec').disabled = true; };
+  if (!state.cam && !state.mic) await startUserMedia(); else if (state.audioCtx) setupMeter();
+  $('empty').style.display = 'none'; $('btnRec').disabled = false; $('btnShare').textContent = '↻ Cambiar pantalla';
+};
+$('selCam').onchange = $('selMic').onchange = async () => { if (state.screen) { await startUserMedia(); } };
+// Pre-permiso de cámara/mic al cargar para mostrar nombres de dispositivos
+listDevices();
+
+/* ---------- Composición ---------- */
+function coverDraw(v, x, y, w, h, mirror) {
+  const vw = v.videoWidth, vh = v.videoHeight; if (!vw) return;
+  const s = Math.max(w / vw, h / vh), sw = w / s, sh = h / s;
+  ctx.save();
+  if (mirror) { ctx.translate(x + w, y); ctx.scale(-1, 1); x = 0; y = 0; }
+  ctx.drawImage(v, (vw - sw) / 2, (vh - sh) / 2, sw, sh, mirror ? 0 : x, mirror ? 0 : y, w, h);
+  ctx.restore();
+}
+function bubbleRect() {
+  const size = parseFloat($('selSize').value);
+  if (size === 1) return { x: 0, y: 0, w: W, h: H, full: true };
+  const d = W * size, shape = $('selShape').value;
+  const w = d, h = shape === 'rect' ? d * 9 / 16 : d;
+  return { x: state.bubble.x * W - w / 2, y: state.bubble.y * H - h / 2, w, h };
+}
+function draw() {
+  ctx.fillStyle = '#10162a'; ctx.fillRect(0, 0, W, H);
+  const hasScreen = state.screenV.videoWidth > 0;
+  if (hasScreen) {
+    const v = state.screenV, s = Math.min(W / v.videoWidth, H / v.videoHeight);
+    const w = v.videoWidth * s, h = v.videoHeight * s;
+    ctx.drawImage(v, (W - w) / 2, (H - h) / 2, w, h);
+  }
+  if (state.cam && state.camV.videoWidth) {
+    const r = bubbleRect(), mirror = $('chkMirror').checked;
+    if (r.full) { coverDraw(state.camV, 0, 0, W, H, mirror); }
+    else {
+      const shape = $('selShape').value;
+      ctx.save();
+      ctx.shadowColor = 'rgba(0,0,0,.45)'; ctx.shadowBlur = 24;
+      ctx.beginPath();
+      if (shape === 'circle') ctx.arc(r.x + r.w / 2, r.y + r.h / 2, r.w / 2, 0, Math.PI * 2);
+      else ctx.roundRect(r.x, r.y, r.w, r.h, shape === 'round' ? 36 : 4);
+      ctx.fillStyle = '#000'; ctx.fill(); ctx.shadowColor = 'transparent'; ctx.clip();
+      coverDraw(state.camV, r.x, r.y, r.w, r.h, mirror);
+      ctx.restore();
+      // borde con color de marca
+      ctx.save(); ctx.lineWidth = 6; ctx.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue('--brand').trim();
+      ctx.beginPath();
+      if (shape === 'circle') ctx.arc(r.x + r.w / 2, r.y + r.h / 2, r.w / 2, 0, Math.PI * 2);
+      else ctx.roundRect(r.x, r.y, r.w, r.h, shape === 'round' ? 36 : 4);
+      ctx.stroke(); ctx.restore();
+    }
+  }
+  updateMeter();
+  if (state.recording && !state.paused) $('timer').textContent = fmt(state.acc + performance.now() - state.t0);
+}
+const fmt = ms => { const s = Math.floor(ms / 1000); return String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0'); };
+
+/* ---------- Arrastrar la burbuja ---------- */
+let drag = false;
+const pt = e => { const b = canvas.getBoundingClientRect(); return { x: (e.clientX - b.left) / b.width, y: (e.clientY - b.top) / b.height }; };
+canvas.onpointerdown = e => {
+  if (!state.cam) return; const p = pt(e), r = bubbleRect();
+  if (!r.full && p.x * W > r.x && p.x * W < r.x + r.w && p.y * H > r.y && p.y * H < r.y + r.h) { drag = true; canvas.setPointerCapture(e.pointerId); }
+};
+canvas.onpointermove = e => { if (drag) { const p = pt(e); state.bubble.x = Math.min(.95, Math.max(.05, p.x)); state.bubble.y = Math.min(.95, Math.max(.05, p.y)); } };
+canvas.onpointerup = () => drag = false;
+
+/* ---------- Grabación ---------- */
+const MIMES = ['video/mp4;codecs=avc1,mp4a.40.2', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'];
+const pickMime = () => MIMES.find(m => MediaRecorder.isTypeSupported(m)) || '';
+
+function makeRecorder(name, stream, mime, bps) {
+  const rec = new MediaRecorder(stream, { mimeType: mime || undefined, videoBitsPerSecond: bps });
+  const chunks = []; state.chunks.set(name, { chunks, mime: rec.mimeType });
+  rec.ondataavailable = e => e.data.size && chunks.push(e.data);
+  state.recorders.push(rec); return rec;
+}
+
+$('btnRec').onclick = async () => {
+  if (state.audioCtx?.state === 'suspended') await state.audioCtx.resume();
+  $('btnRec').disabled = true; $('result').classList.remove('on');
+  for (let i = 3; i > 0; i--) { $('count').textContent = i; $('count').classList.add('on'); await new Promise(r => setTimeout(r, 1000)); }
+  $('count').classList.remove('on');
+
+  const mime = pickMime();
+  state.recorders = []; state.chunks.clear();
+  const comp = canvas.captureStream(30);
+  state.dest?.stream.getAudioTracks().forEach(t => comp.addTrack(t));
+  makeRecorder('video', comp, mime, 8_000_000);
+  if ($('chkSep').checked) {
+    if (state.screen) makeRecorder('pantalla', new MediaStream(state.screen.getVideoTracks()), mime, 8_000_000);
+    if (state.cam) makeRecorder('camara', new MediaStream([...state.cam.getVideoTracks(), ...(state.mic?.getAudioTracks() || [])]), mime, 4_000_000);
+  }
+  state.recorders.forEach(r => r.start(1000));
+  state.recording = true; state.paused = false; state.acc = 0; state.t0 = performance.now();
+  $('badge').classList.add('on'); $('badge').classList.remove('paused');
+  $('btnPause').disabled = $('btnStop').disabled = false; $('btnShare').disabled = true;
+};
+
+$('btnPause').onclick = () => {
+  if (!state.paused) { state.recorders.forEach(r => r.pause()); state.acc += performance.now() - state.t0; state.paused = true; $('btnPause').textContent = '▶ Reanudar'; $('badge').classList.add('paused'); }
+  else { state.recorders.forEach(r => r.resume()); state.t0 = performance.now(); state.paused = false; $('btnPause').textContent = '⏸ Pausa'; $('badge').classList.remove('paused'); }
+};
+
+function stop() {
+  if (!state.recording) return; state.recording = false;
+  const done = state.recorders.map(r => new Promise(res => { r.onstop = res; r.state !== 'inactive' && r.stop(); }));
+  Promise.all(done).then(showResult);
+  $('badge').classList.remove('on'); $('btnPause').disabled = $('btnStop').disabled = true;
+  $('btnPause').textContent = '⏸ Pausa'; $('btnShare').disabled = false; $('btnRec').disabled = !state.screen;
+}
+$('btnStop').onclick = stop;
+
+function showResult() {
+  const stamp = new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '');
+  const link = (name, a) => {
+    const { chunks, mime } = state.chunks.get(name);
+    const ext = mime.includes('mp4') ? 'mp4' : 'webm';
+    const url = URL.createObjectURL(new Blob(chunks, { type: mime }));
+    a.href = url; a.download = `training_${stamp}_${name}.${ext}`;
+    a.textContent = `⬇ Descargar ${name} (.${ext})`; return url;
+  };
+  $('preview').src = link('video', $('dlMain'));
+  $('dlExtra').innerHTML = '';
+  for (const n of ['pantalla', 'camara']) if (state.chunks.has(n)) {
+    const a = document.createElement('a'); link(n, a); a.style.marginTop = '8px'; $('dlExtra').append(a);
+  }
+  $('result').classList.add('on');
+}
+
+window.addEventListener('beforeunload', e => { if (state.recording) { e.preventDefault(); e.returnValue = ''; } });
+</script>
+</body>
+</html>
