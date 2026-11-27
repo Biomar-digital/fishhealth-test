@@ -156,21 +156,43 @@ function updateMeter() {
 }
 
 /* ---------- Compartir pantalla ---------- */
+const errMsg = e => `${e?.name || 'Error'}: ${e?.message || e}`;
+async function getScreen() {
+  try {
+    return await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 30 }, audio: true });
+  } catch (e) {
+    if (e.name === 'NotAllowedError' || e.name === 'AbortError') throw e;
+    return await navigator.mediaDevices.getDisplayMedia({ video: true });   // intento simple
+  }
+}
 $('btnShare').onclick = async () => {
   $('err').textContent = '';
-  try {
-    state.screen = await navigator.mediaDevices.getDisplayMedia({
-      video: { frameRate: 30, width: { ideal: 1920 }, height: { ideal: 1080 }, cursor: 'always' },
-      audio: true, preferCurrentTab: false, selfBrowserSurface: 'exclude', surfaceSwitching: 'include' });
-  } catch (e) { $('err').textContent = 'No se compartió la pantalla.'; return; }
-  state.screenV.srcObject = state.screen; await state.screenV.play();
-  state.screen.getVideoTracks()[0].onended = () => { if (state.recording) stop(); state.screen = null; $('btnRec').disabled = true; };
-  if (!state.cam && !state.mic) await startUserMedia(); else if (state.audioCtx) setupMeter();
+  let stream;
+  try { stream = await getScreen(); }
+  catch (e) {
+    $('err').textContent = 'No se compartió la pantalla (' + errMsg(e) + '). En Edge: elige una pestaña o ventana, pulsa “Compartir” y no cierres el aviso. ' +
+      'Si no aparece el selector, pulsa el candado de la barra de direcciones y permite la captura de pantalla, o recarga con Ctrl+F5.';
+    return;
+  }
+
+  state.screen?.getTracks().forEach(t => t.stop());
+  state.screen = stream;
+  // Lo esencial primero: con pantalla compartida ya se puede grabar
   $('empty').style.display = 'none'; $('btnRec').disabled = false; $('btnShare').textContent = '↻ Cambiar pantalla';
+  stream.getVideoTracks()[0].onended = () => {
+    if (state.screen !== stream) return;
+    if (state.recording) stop();
+    state.screen = null; state.screenV.srcObject = null; $('btnRec').disabled = true; $('btnShare').textContent = '1. Compartir pantalla';
+    $('err').textContent = 'Se dejó de compartir la pantalla. Pulsa “Compartir pantalla” otra vez.';
+  };
+  try { state.screenV.srcObject = stream; await state.screenV.play(); }
+  catch (e) { $('err').textContent = 'No se pudo mostrar la pantalla (' + errMsg(e) + ')'; }
+  try { if (!state.cam && !state.mic) await startUserMedia(); else setupMeter(); }
+  catch (e) { $('err').textContent = 'Cámara/micrófono: ' + errMsg(e); }
 };
-$('selCam').onchange = $('selMic').onchange = async () => { if (state.screen) { await startUserMedia(); } };
-// Pre-permiso de cámara/mic al cargar para mostrar nombres de dispositivos
-listDevices();
+$('selCam').onchange = $('selMic').onchange = () => startUserMedia().catch(e => $('err').textContent = errMsg(e));
+// Cámara y micrófono se activan al abrir la página (así te ves antes de grabar)
+startUserMedia().catch(e => { $('err').textContent = errMsg(e); });
 
 /* ---------- Composición ---------- */
 function coverDraw(v, x, y, w, h, mirror) {
