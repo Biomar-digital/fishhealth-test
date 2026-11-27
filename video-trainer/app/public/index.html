@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Training Recorder</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <b data-i="brand">Training Recorder</b>
+  <select id="lang" class="lang" aria-label="Language">
+    <option value="en">English</option><option value="es">Español</option>
+  </select>
+</header>
+<main>
+  <!-- 1. Pedir acceso -->
+  <section id="s-request" hidden><form class="card" id="f-request">
+    <h1 data-i="req_title"></h1><p data-i="req_text"></p>
+    <label><span data-i="name"></span><input type="text" id="r-name" autocomplete="name" required></label>
+    <label><span data-i="email"></span><input type="email" id="r-email" autocomplete="email" required></label>
+    <div class="err" id="r-err" role="alert"></div>
+    <button class="primary big" data-i="req_btn"></button>
+  </form></section>
+
+  <!-- 2. Esperando aprobación -->
+  <section id="s-pending" hidden><div class="card">
+    <h1 data-i="pending_title"></h1><p data-i="pending_text"></p>
+    <button id="b-recheck" data-i="check_again"></button>
+  </div></section>
+  <section id="s-rejected" hidden><div class="card"><h1 data-i="rejected_title"></h1><p data-i="rejected_text"></p></div></section>
+
+  <!-- 3. Datos del tutorial -->
+  <section id="s-profile" hidden><form class="card" id="f-profile">
+    <h1 data-i="profile_title"></h1>
+    <label><span data-i="name"></span><input type="text" id="p-name" disabled></label>
+    <label><span data-i="training_name"></span><input type="text" id="p-title" data-ph="training_ph" maxlength="150" required></label>
+    <label><span data-i="area"></span><input type="text" id="p-area" data-ph="area_ph" maxlength="100"></label>
+    <label><span data-i="narr_lang"></span>
+      <select id="p-lang"><option value="en" data-i="lang_en"></option><option value="es" data-i="lang_es"></option><option value="other" data-i="lang_other"></option></select></label>
+    <div class="err" id="p-err" role="alert"></div>
+    <button class="primary big" data-i="next"></button>
+  </form></section>
+
+  <!-- 4. Cómo funciona -->
+  <section id="s-guide" hidden><div class="card">
+    <h1 data-i="guide_title"></h1>
+    <ul class="tips">
+      <li><span class="n">1</span><div><strong data-i="g1_t"></strong><span data-i="g1"></span></div></li>
+      <li><span class="n">2</span><div><strong data-i="g2_t"></strong><span data-i="g2"></span></div></li>
+      <li><span class="n">3</span><div><strong data-i="g3_t"></strong><span data-i="g3"></span></div></li>
+      <li><span class="n">4</span><div><strong data-i="g4_t"></strong><span data-i="g4"></span></div></li>
+    </ul>
+    <label class="check"><input type="checkbox" id="g-consent"><span data-i="consent"></span></label>
+    <div class="err" id="g-err" role="alert"></div>
+    <div class="row"><button id="g-back" data-i="back"></button><button id="g-next" class="primary" data-i="next"></button></div>
+  </div></section>
+
+  <!-- 5. Revisar equipo + elegir pantalla -->
+  <section id="s-check" hidden><div class="card">
+    <h1 data-i="check_title"></h1>
+    <video id="c-video" class="preview" muted playsinline></video>
+    <label class="check"><input type="checkbox" id="c-cam" checked><span data-i="camera_on"></span></label>
+    <div><div class="meter"><i id="c-meter"></i></div><p data-i="mic_hint" style="font-size:14px;margin-top:6px"></p></div>
+    <div class="note" id="c-note"></div>
+    <button id="c-share" class="big" data-i="share_btn"></button>
+    <div class="err" id="c-err" role="alert"></div>
+    <button id="c-start" class="primary big" data-i="start_btn" disabled></button>
+  </div></section>
+
+  <!-- 6. Grabando -->
+  <section id="s-rec" hidden><div class="card" id="rec-card">
+    <div class="count" id="r-count" hidden></div>
+    <div id="r-live">
+      <div class="status"><span class="dot"></span><span id="r-state"></span></div>
+      <div class="timer" id="r-timer">00:00</div>
+    </div>
+    <p id="r-hint"></p>
+    <p style="font-size:14px"><span data-i="saved_cloud"></span>: <b id="r-saved">0 MB</b></p>
+    <div class="row"><button id="r-pause"></button><button id="r-stop" class="danger"></button></div>
+  </div></section>
+
+  <!-- 7. Enviar / descartar -->
+  <section id="s-send" hidden><div class="card">
+    <h1 data-i="send_title"></h1><p data-i="send_text" id="x-text"></p>
+    <progress id="x-bar" hidden></progress>
+    <div class="err" id="x-err" role="alert"></div>
+    <div class="row" id="x-btns"><button id="x-discard" data-i="discard_btn"></button><button id="x-send" class="primary big" data-i="send_btn"></button></div>
+  </div></section>
+
+  <!-- 8. Final -->
+  <section id="s-done" hidden><div class="card">
+    <h1 id="d-title"></h1><p id="d-text"></p>
+    <button id="d-again" class="primary" data-i="record_another"></button>
+  </div></section>
+</main>
+<script src="i18n.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

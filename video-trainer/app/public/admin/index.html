@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Training Recorder – Admin</title>
+<link rel="stylesheet" href="../style.css">
+<style>
+  main { max-width: 1000px; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th, td { text-align: left; padding: 9px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+  .wrap { overflow-x: auto; }
+  .pill { display: inline-block; padding: 2px 9px; border-radius: 99px; font-size: 12px; font-weight: 600; background: var(--bg); border: 1px solid var(--line); }
+  .pill.pending { color: var(--warn); } .pill.approved, .pill.complete { color: var(--ok); } .pill.rejected, .pill.revoked, .pill.discarded { color: var(--danger); }
+  td button { padding: 5px 10px; font-size: 13px; margin: 0 4px 4px 0; }
+  .tabs { display: flex; gap: 8px; } .tabs button.on { background: var(--brand); color: #fff; border-color: var(--brand); }
+  code { word-break: break-all; font-size: 12px; }
+  #link-box { background: var(--bg); border: 1px dashed var(--line); border-radius: 10px; padding: 12px; }
+</style>
+</head>
+<body>
+<header><b>Training Recorder · Admin</b><button id="logout" hidden>Log out</button></header>
+<main>
+  <form class="card" id="login">
+    <h1>Admin access</h1>
+    <label>Password<input type="password" id="pw" autocomplete="current-password" style="font:inherit;padding:11px 12px;border-radius:9px;border:1px solid var(--line);background:var(--bg);color:var(--text)"></label>
+    <div class="err" id="login-err"></div>
+    <button class="primary">Log in</button>
+  </form>
+
+  <div id="app" hidden style="display:flex;flex-direction:column;gap:16px">
+    <div class="tabs"><button id="t-workers" class="on">Access requests</button><button id="t-recs">Recordings</button></div>
+    <div id="link-box" hidden><p style="margin-bottom:6px">New access link (shown once). Send it to the person:</p><code id="link"></code> <button id="copy">Copy</button></div>
+    <div class="card"><div class="wrap"><table id="tbl"></table></div></div>
+  </div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+let pw = sessionStorage.getItem('tr_admin') || '', tab = 'workers', timer;
+async function api(path, method = 'GET') {
+  const r = await fetch('/api/admin/' + path, { method, headers: { authorization: 'Bearer ' + pw } });
+  const j = await r.json().catch(() => ({})); if (!r.ok) throw Object.assign(new Error(j.error || r.status), { status: r.status }); return j;
+}
+const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); kids.flat().forEach(k => e.append(k)); return e; };
+const d = s => s ? new Date(s).toLocaleString() : '—';
+const mins = ms => ms ? Math.floor(ms / 60000) + ':' + String(Math.floor(ms / 1000) % 60).padStart(2, '0') : '—';
+
+async function load() {
+  try {
+    const tbl = $('tbl'); tbl.replaceChildren();
+    if (tab === 'workers') {
+      const { workers } = await api('workers');
+      tbl.append(el('tr', {}, ...['Name', 'Email', 'Status', 'Requested', 'Last seen', ''].map(h => el('th', { textContent: h }))));
+      for (const w of workers) {
+        const acts = el('td');
+        const btn = (label, action, cls = '') => acts.append(el('button', { textContent: label, className: cls, onclick: () => act(w.id, action) }));
+        if (w.status === 'pending') { btn('Approve', 'approve', 'primary'); btn('Reject', 'reject'); }
+        if (w.status === 'approved') { btn('New link', 'reissue'); btn('Revoke', 'revoke'); }
+        if (w.status === 'rejected' || w.status === 'revoked') btn('Approve', 'approve');
+        tbl.append(el('tr', {}, el('td', { textContent: w.name }), el('td', { textContent: w.email }),
+          el('td', {}, el('span', { className: 'pill ' + w.status, textContent: w.status })), el('td', { textContent: d(w.requested_at) }), el('td', { textContent: d(w.last_seen_at) }), acts));
+      }
+      if (!workers.length) tbl.append(el('tr', {}, el('td', { colSpan: 6, textContent: 'No requests yet.' })));
+    } else {
+      const { recordings } = await api('recordings');
+      tbl.append(el('tr', {}, ...['Training', 'Person', 'Area', 'Language', 'Length', 'Status', 'Date', 'Drive'].map(h => el('th', { textContent: h }))));
+      for (const r of recordings) {
+        tbl.append(el('tr', {}, el('td', { textContent: r.title }), el('td', { textContent: r.worker_name || '' }), el('td', { textContent: r.area || '' }),
+          el('td', { textContent: r.narration_lang || '' }), el('td', { textContent: mins(r.duration_ms) }),
+          el('td', {}, el('span', { className: 'pill ' + r.status, textContent: r.status })), el('td', { textContent: d(r.created_at) }),
+          el('td', {}, r.driveUrl && r.status !== 'discarded' ? el('a', { href: r.driveUrl, target: '_blank', rel: 'noopener', textContent: 'Open' }) : '')));
+      }
+      if (!recordings.length) tbl.append(el('tr', {}, el('td', { colSpan: 8, textContent: 'No recordings yet.' })));
+    }
+  } catch (e) { if (e.status === 401) logout(); }
+}
+async function act(id, action) {
+  const r = await api(`workers/${id}/${action}`, 'POST');
+  if (action === 'reissue' || (action === 'approve' && r.accessLink)) {
+    if (action === 'reissue') { $('link').textContent = r.accessLink; $('link-box').hidden = false; }
+  }
+  load();
+}
+$('copy').onclick = () => navigator.clipboard?.writeText($('link').textContent).catch(() => {});
+for (const [id, t] of [['t-workers', 'workers'], ['t-recs', 'recordings']]) $(id).onclick = () => {
+  tab = t; $('t-workers').classList.toggle('on', t === 'workers'); $('t-recs').classList.toggle('on', t === 'recordings'); load();
+};
+function start() { $('login').hidden = true; $('app').hidden = false; $('logout').hidden = false; load(); timer = setInterval(load, 15000); }
+function logout() { sessionStorage.removeItem('tr_admin'); pw = ''; clearInterval(timer); location.reload(); }
+$('logout').onclick = logout;
+$('login').onsubmit = async ev => {
+  ev.preventDefault(); pw = $('pw').value;
+  try { await api('workers'); sessionStorage.setItem('tr_admin', pw); start(); } catch { $('login-err').textContent = 'Wrong password.'; }
+};
+if (pw) api('workers').then(start).catch(() => {});
+</script>
+</body>
+</html>

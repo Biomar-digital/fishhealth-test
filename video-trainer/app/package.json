@@ -1,0 +1,11 @@
+{
+  "name": "training-recorder",
+  "private": true,
+  "scripts": {
+    "dev": "wrangler pages dev public --binding STORAGE_MODE=mock ADMIN_PASSWORD=dev-admin INBOX_FOLDER_ID=mock",
+    "db:local": "wrangler d1 execute training-recorder --local --file=schema.sql",
+    "db:remote": "wrangler d1 execute training-recorder --remote --file=schema.sql",
+    "deploy": "wrangler pages deploy public"
+  },
+  "devDependencies": { "wrangler": "^4" }
+}

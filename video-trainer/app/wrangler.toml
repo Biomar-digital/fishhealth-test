@@ -1,0 +1,14 @@
+name = "training-recorder"
+pages_build_output_dir = "public"
+compatibility_date = "2025-01-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "training-recorder"
+database_id = "REPLACE_WITH_D1_ID"     # wrangler d1 create training-recorder
+
+[vars]
+STORAGE_MODE = "drive"                 # "mock" para desarrollo local sin Google
+INBOX_FOLDER_ID = "REPLACE_WITH_DRIVE_FOLDER_ID"
+
+# Secretos (no van aquí): wrangler pages secret put ADMIN_PASSWORD | GOOGLE_CLIENT_ID | GOOGLE_CLIENT_SECRET | GOOGLE_REFRESH_TOKEN
