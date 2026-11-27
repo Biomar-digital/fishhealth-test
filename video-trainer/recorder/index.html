@@ -60,6 +60,8 @@
 
   <aside>
     <button class="primary" id="btnShare">1. Compartir pantalla</button>
+    <button id="btnDir">📁 Elegir carpeta del repositorio</button>
+    <div class="hint" id="dirInfo">Elige la carpeta <b>video-trainer/recordings</b> de tu repositorio clonado y cada grabación se guardará ahí automáticamente.</div>
     <label>Cámara <select id="selCam"></select></label>
     <label>Micrófono <select id="selMic"></select></label>
     <div class="meter"><i id="meter"></i></div>
@@ -72,13 +74,15 @@
       </label>
     </div>
     <label class="check"><input type="checkbox" id="chkMirror" checked> Espejar cámara</label>
-    <label class="check"><input type="checkbox" id="chkSep"> Guardar también pantalla y cámara por separado<br><small style="color:var(--muted)">(útil para editar con IA después)</small></label>
+    <div class="hint">Se guardan siempre <b>3 archivos</b>: pantalla completa, cámara completa (con tu voz) y un video con la burbuja ya montada.</div>
     <button class="rec" id="btnRec" disabled>● 2. Grabar</button>
     <div class="row">
       <button id="btnPause" disabled>⏸ Pausa</button>
       <button id="btnStop" disabled>■ Detener</button>
     </div>
     <div id="err"></div>
+    <div id="saved" style="color:#30a46c;font-size:13px"></div>
+    <div id="warn" style="color:#f5a524;font-size:13px"></div>
     <div id="result">
       <video id="preview" controls></video>
       <a id="dlMain" download>⬇ Descargar video</a>
@@ -124,7 +128,7 @@ async function startUserMedia() {
   const camId = $('selCam').value, micId = $('selMic').value;
   try {
     state.cam = await navigator.mediaDevices.getUserMedia({
-      video: { deviceId: camId ? { exact: camId } : undefined, width: 1280, height: 720, frameRate: 30 } });
+      video: { deviceId: camId ? { exact: camId } : undefined, width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: 30 } });
     state.camV.srcObject = state.cam; await state.camV.play();
   } catch (e) { state.cam = null; state.camV.srcObject = null; $('err').textContent = 'Sin cámara: se grabará solo pantalla.'; }
   try {
@@ -147,12 +151,14 @@ function setupMeter() {
   if (state.screen?.getAudioTracks().length)
     ac.createMediaStreamSource(new MediaStream(state.screen.getAudioTracks())).connect(state.dest);
 }
+document.addEventListener('pointerdown', () => state.audioCtx?.state === 'suspended' && state.audioCtx.resume(), true);
 const buf = new Uint8Array(128);
 function updateMeter() {
   if (!state.analyser) return;
   state.analyser.getByteTimeDomainData(buf);
   let peak = 0; for (const v of buf) peak = Math.max(peak, Math.abs(v - 128));
   $('meter').style.width = Math.min(100, peak / 128 * 140) + '%';
+  if (state.recording && !state.paused) state.peak = Math.max(state.peak || 0, peak);
 }
 
 /* ---------- Compartir pantalla ---------- */
@@ -254,6 +260,26 @@ canvas.onpointerdown = e => {
 canvas.onpointermove = e => { if (drag) { const p = pt(e); state.bubble.x = Math.min(.95, Math.max(.05, p.x)); state.bubble.y = Math.min(.95, Math.max(.05, p.y)); } };
 canvas.onpointerup = () => drag = false;
 
+/* ---------- Carpeta de guardado (el repositorio clonado) ---------- */
+$('btnDir').onclick = async () => {
+  if (!window.showDirectoryPicker) { $('dirInfo').textContent = 'Este navegador no permite elegir carpeta. Usa Edge o Chrome.'; return; }
+  try {
+    state.dir = await showDirectoryPicker({ id: 'training-recordings', mode: 'readwrite' });
+    $('dirInfo').textContent = '✔ Se guardará en: ' + state.dir.name + '/  (una subcarpeta por grabación)';
+  } catch (e) { if (e.name !== 'AbortError') $('dirInfo').textContent = errMsg(e); }
+};
+async function saveToFolder(stamp) {
+  if (!state.dir) { $('saved').textContent = ''; return; }
+  try {
+    const sub = await state.dir.getDirectoryHandle(stamp, { create: true });
+    for (const o of state.outputs) {
+      const w = await (await sub.getFileHandle(o.name, { create: true })).createWritable();
+      await w.write(o.blob); await w.close();
+    }
+    $('saved').textContent = `✔ Guardado en ${state.dir.name}/${stamp}/ — ahora haz commit y push.`;
+  } catch (e) { $('saved').textContent = '⚠ No se pudo guardar en la carpeta (' + errMsg(e) + '). Usa los botones de descarga.'; }
+}
+
 /* ---------- Grabación ---------- */
 const MIMES = ['video/mp4;codecs=avc1,mp4a.40.2', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'];
 const pickMime = () => MIMES.find(m => MediaRecorder.isTypeSupported(m)) || '';
@@ -275,11 +301,11 @@ $('btnRec').onclick = async () => {
   state.recorders = []; state.chunks.clear();
   const comp = canvas.captureStream(30);
   state.dest?.stream.getAudioTracks().forEach(t => comp.addTrack(t));
-  makeRecorder('video', comp, mime, 8_000_000);
-  if ($('chkSep').checked) {
-    if (state.screen) makeRecorder('pantalla', new MediaStream(state.screen.getVideoTracks()), mime, 8_000_000);
-    if (state.cam) makeRecorder('camara', new MediaStream([...state.cam.getVideoTracks(), ...(state.mic?.getAudioTracks() || [])]), mime, 4_000_000);
-  }
+  makeRecorder('video', comp, mime, 8_000_000);                       // montaje con burbuja
+  if (state.screen) makeRecorder('pantalla', new MediaStream(state.screen.getTracks()), mime, 12_000_000);  // pantalla entera (+ audio del sistema si se compartió)
+  if (state.cam) makeRecorder('camara', new MediaStream([...state.cam.getVideoTracks(), ...(state.mic?.getAudioTracks() || [])]), mime, 8_000_000); // cámara entera + voz
+  state.peak = 0; $('warn').textContent = '';
+  state.startedAt = new Date().toISOString();
   state.recorders.forEach(r => r.start(1000));
   state.recording = true; state.paused = false; state.acc = 0; state.t0 = performance.now();
   $('badge').classList.add('on'); $('badge').classList.remove('paused');
@@ -302,19 +328,27 @@ $('btnStop').onclick = stop;
 
 function showResult() {
   const stamp = new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '');
-  const link = (name, a) => {
+  const names = { video: 'video con burbuja', pantalla: 'pantalla completa', camara: 'cámara completa (con voz)' };
+  $('dlExtra').innerHTML = ''; const info = { startedAt: state.startedAt, files: {} }; state.outputs = [];
+  const add = (name, a) => {
     const { chunks, mime } = state.chunks.get(name);
     const ext = mime.includes('mp4') ? 'mp4' : 'webm';
-    const url = URL.createObjectURL(new Blob(chunks, { type: mime }));
-    a.href = url; a.download = `training_${stamp}_${name}.${ext}`;
-    a.textContent = `⬇ Descargar ${name} (.${ext})`; return url;
+    const blob = new Blob(chunks, { type: mime }), url = URL.createObjectURL(blob);
+    a.href = url; a.download = `training_${stamp}_${name}.${ext}`; state.outputs.push({ name: a.download, blob }); a.textContent = `⬇ ${names[name]} (.${ext})`;
+    info.files[name] = a.download; return url;
   };
-  $('preview').src = link('video', $('dlMain'));
-  $('dlExtra').innerHTML = '';
+  $('preview').src = add('video', $('dlMain'));
   for (const n of ['pantalla', 'camara']) if (state.chunks.has(n)) {
-    const a = document.createElement('a'); link(n, a); a.style.marginTop = '8px'; $('dlExtra').append(a);
+    const a = document.createElement('a'); add(n, a); a.style.marginTop = '8px'; $('dlExtra').append(a);
   }
+  const j = document.createElement('a'); j.style.marginTop = '8px'; j.textContent = '⬇ datos de la sesión (.json)';
+  const jb = new Blob([JSON.stringify(info, null, 2)], { type: 'application/json' });
+  j.href = URL.createObjectURL(jb); j.download = `training_${stamp}_sesion.json`; state.outputs.push({ name: j.download, blob: jb });
+  $('dlExtra').append(j);
+  $('warn').textContent = !state.mic ? '⚠ No hay micrófono: la grabación no tiene voz.'
+    : state.peak < 3 ? '⚠ No se detectó sonido del micrófono. Revisa que sea el correcto y que no esté silenciado.' : '';
   $('result').classList.add('on');
+  saveToFolder(stamp);
 }
 
 window.addEventListener('beforeunload', e => { if (state.recording) { e.preventDefault(); e.returnValue = ''; } });
